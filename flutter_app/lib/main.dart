@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'services/app_state.dart';
 import 'ui/screens/ai_mcp_screen.dart';
@@ -79,22 +80,42 @@ class _NetPulseRouterAppState extends State<NetPulseRouterApp> {
                   width: double.infinity,
                   margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  constraints: const BoxConstraints(maxHeight: 150),
                   decoration: BoxDecoration(
                     color: (_state.bannerIsError ? NetPulseColors.coral : NetPulseColors.teal).withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: (_state.bannerIsError ? NetPulseColors.coral : NetPulseColors.teal).withValues(alpha: 0.4),
+                    ),
                   ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Text(
-                          _state.bannerMessage!,
-                          style: TextStyle(fontSize: 12, color: _state.bannerIsError ? NetPulseColors.coral : NetPulseColors.teal),
+                        child: SingleChildScrollView(
+                          child: SelectableText(
+                            _state.bannerMessage!,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: _state.bannerIsError ? NetPulseColors.coral : NetPulseColors.teal,
+                            ),
+                          ),
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.close, size: 16),
+                        tooltip: ar ? 'نسخ' : 'Copy',
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: _state.bannerMessage!));
+                        },
+                        padding: const EdgeInsets.all(4),
+                        constraints: const BoxConstraints(),
+                      ),
+                      IconButton(
+                        tooltip: ar ? 'إغلاق' : 'Close',
+                        icon: const Icon(Icons.close_rounded, size: 16),
                         onPressed: _state.clearBanner,
-                        padding: EdgeInsets.zero,
+                        padding: const EdgeInsets.all(4),
                         constraints: const BoxConstraints(),
                       ),
                     ],

@@ -99,7 +99,13 @@
 
     SSL *ssl = SSL_new(ctx);
     SSL_set_fd(ssl, fd);
-    SSL_set_tlsext_host_name(ssl, [host UTF8String]);
+    // RFC 6066 forbids IP literals in SNI; old Huawei HG531 V1 routers can abort handshakes if sent one!
+    struct in_addr ipv4Addr;
+    struct in6_addr ipv6Addr;
+    const char *cHost = [host UTF8String];
+    if (inet_pton(AF_INET, cHost, &ipv4Addr) != 1 && inet_pton(AF_INET6, cHost, &ipv6Addr) != 1) {
+        SSL_set_tlsext_host_name(ssl, cHost);
+    }
 
     if (SSL_connect(ssl) != 1) {
         char errBuf[256] = {0};

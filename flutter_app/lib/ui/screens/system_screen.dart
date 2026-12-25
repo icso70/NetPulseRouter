@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../models/router_models.dart';
 import '../../services/app_state.dart';
 import '../theme.dart';
@@ -50,27 +51,30 @@ class _SystemScreenState extends State<SystemScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SectionHeader(title: ar ? 'الاتصال بالراوتر (قديم أو جديد)' : 'Router Profile', icon: Icons.router_rounded, subtitle: ar ? 'OpenSSL على iPhone • BouncyCastle على Android' : 'OpenSSL (iOS) • BouncyCastle (Android)'),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final p in RouterProfileType.values)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 6),
-                        child: ChoiceChip(
-                          label: Text(ar ? p.displayNameAr : p.displayNameEn),
-                          selected: _profile == p,
-                          onSelected: (_) => setState(() => _profile = p),
-                        ),
-                      ),
-                  ],
-                ),
+              SectionHeader(
+                title: ar ? 'الاتصال بالراوتر (قديم أو جديد)' : 'Router Profile',
+                icon: Icons.router_rounded,
+                subtitle: ar ? 'محرك BouncyCastle TLS 1.0/1.1/SSLv3 مدمج' : 'Raw BouncyCastle TLS 1.0/1.1/SSLv3 & OpenSSL',
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<RouterProfileType>(
+                initialValue: _profile,
+                isExpanded: true,
+                decoration: InputDecoration(labelText: ar ? 'نوع الراوتر' : 'Router Model'),
+                items: [
+                  for (final p in RouterProfileType.values)
+                    DropdownMenuItem(
+                      value: p,
+                      child: Text(ar ? p.displayNameAr : p.displayNameEn, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _profile = v);
+                },
               ),
               const SizedBox(height: 10),
               TextField(controller: _host, decoration: InputDecoration(labelText: ar ? 'عنوان الراوتر (IP)' : 'Router IP')),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(child: TextField(controller: _user, decoration: InputDecoration(labelText: ar ? 'اسم المستخدم' : 'Username'))),
@@ -78,8 +82,28 @@ class _SystemScreenState extends State<SystemScreen> {
                   Expanded(child: TextField(controller: _pass, obscureText: true, decoration: InputDecoration(labelText: ar ? 'باسورد الأدمن' : 'Admin Password'))),
                 ],
               ),
-              SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(ar ? 'تفضيل HTTPS (مع التحويل التلقائي لـ HTTP)' : 'Prefer HTTPS'), value: _preferHttps, onChanged: (v) => setState(() => _preferHttps = v)),
-              SwitchListTile(contentPadding: EdgeInsets.zero, title: Text(ar ? 'تفعيل TLS القديم (ضروري لـ HG531 V1)' : 'Legacy TLS 1.0/1.1'), value: _forceLegacy, onChanged: (v) => setState(() => _forceLegacy = v)),
+              const SizedBox(height: 4),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(ar ? 'تفضيل HTTPS' : 'Prefer HTTPS'),
+                subtitle: Text(
+                  ar ? 'يتحوّل تلقائياً إلى HTTP عند الحاجة' : 'Falls back to HTTP automatically',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                value: _preferHttps,
+                onChanged: (v) => setState(() => _preferHttps = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(ar ? 'محرك TLS القديم (HG531 V1)' : 'Legacy TLS Engine'),
+                subtitle: Text(
+                  ar ? 'يدعم TLS 1.0 / TLS 1.1 / SSLv3 و weak DH' : 'Supports TLS 1.0 / 1.1 / SSLv3 & weak DH',
+                  style: const TextStyle(fontSize: 11),
+                ),
+                value: _forceLegacy,
+                onChanged: (v) => setState(() => _forceLegacy = v),
+              ),
+              const SizedBox(height: 6),
               Row(
                 children: [
                   Expanded(
@@ -101,7 +125,14 @@ class _SystemScreenState extends State<SystemScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Expanded(flex: 2, child: OutlinedButton.icon(onPressed: s.autoDetect, icon: const Icon(Icons.search_rounded, size: 18), label: Text(ar ? 'كشف' : 'Detect'))),
+                  Expanded(
+                    flex: 2,
+                    child: OutlinedButton.icon(
+                      onPressed: s.isLoading ? null : s.autoDetect,
+                      icon: const Icon(Icons.search_rounded, size: 18),
+                      label: Text(ar ? 'كشف' : 'Detect'),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -113,7 +144,7 @@ class _SystemScreenState extends State<SystemScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SectionHeader(title: ar ? 'تغيير يوزر وباسورد الأدمن' : 'Admin Credentials', icon: Icons.admin_panel_settings_rounded),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               TextField(controller: _curAdmin, obscureText: true, decoration: InputDecoration(labelText: ar ? 'الباسورد الحالي' : 'Current Password')),
               const SizedBox(height: 8),
               Row(
@@ -123,8 +154,14 @@ class _SystemScreenState extends State<SystemScreen> {
                   Expanded(child: TextField(controller: _newPass, obscureText: true, decoration: InputDecoration(labelText: ar ? 'الباسورد الجديد' : 'New Password'))),
                 ],
               ),
-              const SizedBox(height: 8),
-              SizedBox(width: double.infinity, child: FilledButton(onPressed: () => s.changeAdmin(_curAdmin.text, _newUser.text.trim(), _newPass.text), child: Text(ar ? 'تحديث بيانات الأدمن' : 'Update Admin'))),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => s.changeAdmin(_curAdmin.text, _newUser.text.trim(), _newPass.text),
+                  child: Text(ar ? 'تحديث بيانات الأدمن' : 'Update Admin'),
+                ),
+              ),
             ],
           ),
         ),
@@ -168,7 +205,19 @@ class _SystemScreenState extends State<SystemScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SectionHeader(title: ar ? 'فاحص الطلبات والـ TLS الخام' : 'Raw Endpoint & TLS Log', icon: Icons.bug_report_rounded),
+              Row(
+                children: [
+                  Expanded(child: SectionHeader(title: ar ? 'فاحص الطلبات والـ TLS الخام' : 'Raw Endpoint & TLS Log', icon: Icons.bug_report_rounded)),
+                  IconButton(
+                    tooltip: ar ? 'نسخ السجل' : 'Copy Log',
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    onPressed: () {
+                      final txt = s.httpLogs.map((l) => '[${l.engine}] ${l.method} ${l.url} -> ${l.statusCode} ${l.note}').join('\n');
+                      Clipboard.setData(ClipboardData(text: txt));
+                    },
+                  ),
+                ],
+              ),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -181,8 +230,12 @@ class _SystemScreenState extends State<SystemScreen> {
                 const SizedBox(height: 8),
                 SelectableText(s.rawOutput.length > 800 ? s.rawOutput.substring(0, 800) : s.rawOutput, style: const TextStyle(fontSize: 10, fontFamily: 'monospace')),
               ],
-              for (final log in s.httpLogs.take(5))
-                Text('[${log.engine}] ${log.method} ${log.url} -> ${log.statusCode} (${log.durationMs}ms)', style: TextStyle(fontSize: 10, fontFamily: 'monospace', color: log.statusCode >= 200 && log.statusCode < 400 ? NetPulseColors.teal : NetPulseColors.coral)),
+              const SizedBox(height: 6),
+              for (final log in s.httpLogs.take(8))
+                SelectableText(
+                  '[${log.engine}] ${log.method} ${log.url} -> ${log.statusCode} (${log.durationMs}ms)${log.note.isNotEmpty ? ' | ${log.note}' : ''}',
+                  style: TextStyle(fontSize: 10, fontFamily: 'monospace', color: log.statusCode >= 200 && log.statusCode < 400 ? NetPulseColors.teal : NetPulseColors.coral),
+                ),
             ],
           ),
         ),

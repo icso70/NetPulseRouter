@@ -28,10 +28,12 @@ class RouterHttpResponse {
 
 /// Cross-platform HTTP/Legacy-TLS client for Android & iOS.
 ///
-/// Calls native MethodChannel `com.netpulse.router/legacy_http`:
-/// - On Android: BouncyCastle JSSE (TLS 1.0/1.1/1.2 + RSA/CBC/3DES + unsafe renegotiation)
-/// - On iOS: OpenSSL C library (TLS1_VERSION + ALL:@SECLEVEL=0 + SSL_OP_LEGACY_SERVER_CONNECT)
-/// Falls back cleanly to Dart HttpClient for HTTP/modern TLS routers.
+/// Key fixes for WE Huawei HG531 V1:
+/// 1) Handles HTTP 301/302/303/307/308 redirects manually so `http://192.168.1.1/`
+///    redirecting to `https://192.168.1.1/` ALWAYS routes back through the native
+///    legacy TLS engine (BouncyCastle raw TlsClientProtocol on Android, OpenSSL on iOS)
+///    instead of crashing inside Dart BoringSSL HttpClient!
+/// 2) Never silently swallows native TLS errors — surfaces the exact handshake trace.
 class LegacyHttpClient {
   static const _channel = MethodChannel('com.netpulse.router/legacy_http');
 
@@ -108,21 +110,21 @@ class LegacyHttpClient {
         final r = await request(
           method: 'GET',
           url: url,
-          forceLegacyTls: forceLegacy && scheme == 'https',
+          forceLegacyTls: forceLegacy,
           timeoutSeconds: 8,
         );
         return TlsProbeInfo(
           reachable: true,
           protocol: scheme.toUpperCase(),
-          tlsVersion: scheme == 'https' ? r.tlsVersion : 'Plain HTTP',
-          cipherSuite: scheme == 'https' ? r.cipherSuite : 'None',
-          usedLegacyEngine: lastUsedLegacy && scheme == 'https',
+          tlsVersion: r.tlsVersion,
+          cipherSuite: r.cipherSuite,
+          usedLegacyEngine: lastUsedLegacy,
           engineName: r.engine,
           httpStatus: r.statusCode,
           serverHeader: r.headers['server'] ?? r.headers['Server'] ?? '',
           latencyMs: r.durationMs,
-          notes: scheme == 'https' && lastUsedLegacy
-              ? 'تم الاتصال عبر محرك TLS القديم (${r.engine}) — بدون متصفح قديم!'
+          notes: lastUsedLegacy
+              ? 'تم الاتصال عبر محرك TLS القديم (${r.engine} / ${r.tlsVersion})!'
               : 'تم الاتصال بالراوتر بنجاح.',
         );
       } catch (e) {
@@ -131,7 +133,7 @@ class LegacyHttpClient {
     }
     return TlsProbeInfo(
       reachable: false,
-      notes: 'تعذر الوصول للراوتر على $clean.\n${errs.join('\n')}',
+      notes: 'تعذر الوصول للراوتر على $clean:\n${errs.join('\n')}',
     );
   }
 
@@ -187,11 +189,60 @@ class LegacyHttpClient {
     String? referer,
     bool forceLegacyTls = true,
     int timeoutSeconds = 12,
+    int maxRedirects = 4,
+  }) async {
+    var currentMethod = method.toUpperCase();
+    var currentUrl = url;
+    var currentBody = body;
+
+    for (var hop = 0; hop <= maxRedirects; hop++) {
+      final resp = await _singleRequest(
+        method: currentMethod,
+        url: currentUrl,
+        body: currentBody,
+        contentType: contentType,
+        headers: headers,
+        referer: referer,
+        forceLegacyTls: forceLegacyTls,
+        timeoutSeconds: timeoutSeconds,
+      );
+
+      final isRedirect = resp.statusCode == 301 ||
+          resp.statusCode == 302 ||
+          resp.statusCode == 303 ||
+          resp.statusCode == 307 ||
+          resp.statusCode == 308;
+      final loc = resp.headers['location'];
+      if (isRedirect && loc != null && loc.isNotEmpty && hop < maxRedirects) {
+        final nextUri = Uri.parse(currentUrl).resolve(loc);
+        _record('REDIR', '$currentUrl -> $nextUri', resp.statusCode, 0, resp.engine);
+        currentUrl = nextUri.toString();
+        if (resp.statusCode == 301 || resp.statusCode == 302 || resp.statusCode == 303) {
+          currentMethod = 'GET';
+          currentBody = null;
+        }
+        continue;
+      }
+      return resp;
+    }
+
+    throw const HttpException('Too many redirects from router.');
+  }
+
+  Future<RouterHttpResponse> _singleRequest({
+    required String method,
+    required String url,
+    String? body,
+    String? contentType,
+    Map<String, String>? headers,
+    String? referer,
+    bool forceLegacyTls = true,
+    int timeoutSeconds = 12,
   }) async {
     final uri = Uri.parse(url);
     final mergedHeaders = <String, String>{
-      'User-Agent': 'Mozilla/5.0 (compatible; NetPulseRouter/2.0)',
-      'Accept': 'text/html,application/json,*/*',
+      'User-Agent': 'Mozilla/5.0 (compatible; NetPulseRouter/2.1)',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'Cookie': _cookieHeader(uri.host),
       if (referer != null && referer.isNotEmpty) 'Referer': referer,
       'Content-Type': ?contentType,
@@ -199,9 +250,10 @@ class LegacyHttpClient {
     };
 
     final sw = Stopwatch()..start();
+    String? nativeError;
 
-    // 1) Try native Legacy TLS bridge (BouncyCastle on Android, OpenSSL on iOS)
-    if (uri.scheme == 'https' && forceLegacyTls && isPrivateLanHost(uri.host)) {
+    // 1) Route BOTH http:// and https:// local router requests through the native bridge when forceLegacyTls is enabled
+    if (forceLegacyTls && isPrivateLanHost(uri.host)) {
       try {
         final result = await _channel.invokeMapMethod<String, dynamic>('request', {
           'method': method,
@@ -222,7 +274,7 @@ class LegacyHttpClient {
           lastTlsVersion = tlsVer;
           lastCipherSuite = cipher;
           lastEngine = engine;
-          lastUsedLegacy = true;
+          lastUsedLegacy = uri.scheme == 'https';
           _saveCookies(uri.host, respHeaders['set-cookie']);
           _record(method, url, code, sw.elapsedMilliseconds, engine);
           return RouterHttpResponse(
@@ -236,19 +288,31 @@ class LegacyHttpClient {
           );
         }
       } on MissingPluginException {
-        // Running inside unit test / desktop without platform plugin — fall through to Dart HttpClient.
+        // Unit test / desktop environment — fall through cleanly to Dart HttpClient.
+      } on PlatformException catch (e) {
+        nativeError = '${e.code}: ${e.message ?? e.details}';
+        _record(method, url, 0, sw.elapsedMilliseconds, 'Native-LegacyTLS', nativeError);
+        // On HTTPS, do NOT mask our real BouncyCastle/OpenSSL diagnostic with BoringSSL HandshakeException!
+        if (uri.scheme == 'https') {
+          throw HttpException('LegacyTLS failed [$nativeError]');
+        }
       } catch (e) {
-        _record(method, url, 0, sw.elapsedMilliseconds, 'Native-LegacyTLS', e.toString());
+        nativeError = e.toString();
+        _record(method, url, 0, sw.elapsedMilliseconds, 'Native-LegacyTLS', nativeError);
+        if (uri.scheme == 'https') {
+          throw HttpException('LegacyTLS failed [$nativeError]');
+        }
       }
     }
 
-    // 2) Fallback: Dart HttpClient (works for HTTP and modern TLS routers)
+    // 2) Fallback: Dart HttpClient with followRedirects = false (so redirects return through our loop!)
     final client = HttpClient()..connectionTimeout = Duration(seconds: timeoutSeconds);
     if (isPrivateLanHost(uri.host)) {
       client.badCertificateCallback = (cert, host, port) => isPrivateLanHost(host);
     }
     try {
       final req = await client.openUrl(method, uri).timeout(Duration(seconds: timeoutSeconds));
+      req.followRedirects = false;
       mergedHeaders.forEach((k, v) => req.headers.set(k, v));
       if (body != null && body.isNotEmpty) {
         req.write(body);
@@ -273,6 +337,11 @@ class LegacyHttpClient {
         tlsVersion: lastTlsVersion,
         cipherSuite: lastCipherSuite,
       );
+    } catch (e) {
+      if (nativeError != null) {
+        throw HttpException('Native=$nativeError | Fallback=$e');
+      }
+      rethrow;
     } finally {
       client.close(force: true);
     }
