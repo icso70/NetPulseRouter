@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "netpulse-router-android-bridge": {
+      "url": "http://192.168.1.15:8765/mcp",
+      "headers": {
+        "Authorization": "Bearer REPLACE_WITH_TOKEN_FROM_APP"
+      }
+    },
+    "netpulse-router-direct-stdio": {
+      "command": "python3",
+      "args": ["/home/antigravity/NetPulseRouter/mcp-server/netpulse_mcp.py"],
+      "env": {
+        "ROUTER_HOST": "192.168.1.1",
+        "ROUTER_USER": "admin",
+        "ROUTER_PASS": "YOUR_ROUTER_ADMIN_PASSWORD"
+      }
+    }
+  }
+}

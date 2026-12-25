@@ -1,0 +1,80 @@
+name: Build iOS (.ipa) & Android (.apk)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios-ipa:
+    name: Build Unsigned iPhone IPA (with OpenSSL TLS 1.0)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Install iOS CocoaPods (OpenSSL-Universal for HG531 V1 TLS 1.0)
+        run: |
+          cd ios
+          pod install --repo-update
+
+      - name: Build unsigned iOS Release (.app)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA for SideStore / AltStore / Sideloadly
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ipa/Payload/
+          cd build/ipa
+          zip -r ../../NetPulseRouter-iOS.ipa Payload
+          ls -lh ../../NetPulseRouter-iOS.ipa
+
+      - name: Upload iPhone IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetPulseRouter-iOS-IPA
+          path: flutter_app/NetPulseRouter-iOS.ipa
+
+  build-android-apk:
+    name: Build Android Flutter APK (with BouncyCastle TLS 1.0)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Analyze & Test
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter test
+
+      - name: Build Android APK
+        run: flutter build apk --release
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetPulseRouter-Android-APK
+          path: flutter_app/build/app/outputs/flutter-apk/app-release.apk

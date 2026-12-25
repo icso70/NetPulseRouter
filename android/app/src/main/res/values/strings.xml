@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">NetPulse راوتر</string>
+    <string name="mcp_channel_name">خادم MCP الذكي</string>
+    <string name="mcp_channel_desc">تشغيل واجهة ربط Antigravity و Gemini بالراوتر في الخلفية</string>
+</resources>
