@@ -245,7 +245,7 @@ class LegacyHttpBridge : MethodChannel.MethodCallHandler {
 
                 override fun getSupportedCipherSuites(): IntArray = profile.ciphers
 
-                override fun getSNIServerNames(): Vector<ServerName>? {
+                override fun getSNIServerNames(): Vector<*>? {
                     // RFC 6066 forbids IP literals in SNI; many old Huawei HG531 V1 servers abort if given one!
                     if (isIpLiteral(host)) return null
                     return super.getSNIServerNames()
@@ -258,7 +258,7 @@ class LegacyHttpBridge : MethodChannel.MethodCallHandler {
                     }
                 }
 
-                override fun getClientExtensions(): Hashtable<Int, ByteArray>? {
+                override fun getClientExtensions(): Hashtable<*, *>? {
                     if (profile.sendMinimalExtensions) {
                         // Ultra-minimal ClientHello for 2011-2013 embedded httpd (avoids TLS extension intolerance)
                         return Hashtable<Int, ByteArray>()
